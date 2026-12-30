@@ -191,3 +191,105 @@ func (m *memStore) Keys() []string {
 	}
 	return keys
 }
+
+// ─── Signals, enumerations and constants ─────────────────────────────────
+// Real docs list these as paragraphs, not as tables. The fixtures copy the
+// output of pandoc for each generation of the docs.
+
+func memberNames(members []Member) []string {
+	names := make([]string, 0, len(members))
+	for _, m := range members {
+		names = append(names, m.Name)
+	}
+	return names
+}
+
+func TestOverview_ProseMembers_Godot4(t *testing.T) {
+	content := `# Control
+
+**Inherits:** ` + "`CanvasItem<class_CanvasItem>` **\\<** `Node<class_Node>` **\\<** `Object<class_Object>`" + `
+
+## Methods
+
+> |  |  |
+> |----|----|
+> | ` + "`bool<class_bool>` | `is_stopped<class_Timer_method_is_stopped>`() `const (This method has no side effects.)`" + ` |
+> | ` + "`void (No return value.)` | `start<class_Timer_method_start>`(time_sec: `float<class_float>` = -1)" + ` |
+
+## Signals
+
+<div id="class_Control_signal_focus_entered">
+
+
+</div>
+
+**focus_entered**() ` + "`🔗<class_Control_signal_focus_entered>`" + `
+
+Emitted when the node gains focus. **Note:** this is not a signal.
+
+**gui_input**(event: ` + "`InputEvent<class_InputEvent>`) `🔗<class_Control_signal_gui_input>`" + `
+
+## Enumerations
+
+enum **FocusMode**: ` + "`🔗<enum_Control_FocusMode>`" + `
+
+` + "`FocusMode<enum_Control_FocusMode>` **FOCUS_NONE** = `0`" + `
+
+flags **SizeFlags**: ` + "`🔗<enum_Control_SizeFlags>`" + `
+
+## Constants
+
+**NOTIFICATION_RESIZED** = ` + "`40` `🔗<class_Control_constant_NOTIFICATION_RESIZED>`" + `
+
+Sent when the node changes size.
+
+## Property Descriptions
+`
+	ov, err := extractOverview(content)
+	require.NoError(t, err)
+	assert.Equal(t, "CanvasItem < Node < Object", ov.Inherits)
+	assert.Equal(t, []string{"focus_entered", "gui_input"}, memberNames(ov.Signals))
+	assert.Equal(t, []string{"is_stopped", "start"}, memberNames(ov.Methods))
+	assert.Equal(t, Counts{Methods: 2, Signals: 2, Enums: 2, Constants: 1}, ov.Counts)
+}
+
+func TestOverview_ProseSignals_OlderVersions(t *testing.T) {
+	for version, line := range map[string]string{
+		"3.6": "**timeout** **(** **)**",
+		"2.1": `\- **timeout** **(** **)** Emitted when the time runs out.`,
+	} {
+		t.Run(version, func(t *testing.T) {
+			ov, err := extractOverview("# Timer\n\n## Signals\n\n" + line + "\n\n## Description\n\nText.\n")
+			require.NoError(t, err)
+			assert.Equal(t, []string{"timeout"}, memberNames(ov.Signals))
+			assert.Equal(t, 1, ov.Counts.Signals)
+		})
+	}
+}
+
+// Regression: "# comment" inside a code sample was read as a title, so the
+// section ended there and the rest was missing without any notice.
+func TestSections_IgnoreCommentsInCode(t *testing.T) {
+	samples := map[string]string{
+		"indented":        "    func _ready():\n        # Runs once.\n    # Another comment.\n    ## Doc comment.",
+		"tab":             "\t# Runs once.",
+		"fence":           "``` gdscript\n# Runs once.\n## Doc comment.\n```",
+		"tilde fence":     "~~~\n# Runs once.\n```\n## Doc comment.\n~~~",
+		"fence in a list": "- Item:\n\n  ```\n  # Runs once.\n  ```",
+	}
+	for name, code := range samples {
+		t.Run(name, func(t *testing.T) {
+			content := "# Control\n\n## Signals\n\n**first**()\n\n" + code + "\n\n**second**()\n\n## Methods\n\nLast.\n"
+
+			section, ok := findSection(content, "Signals")
+			require.True(t, ok)
+			assert.Contains(t, section, "**second**()")
+			assert.NotContains(t, section, "Last.")
+			assert.Equal(t, []string{"Signals", "Methods"}, listSections(content))
+
+			ov, err := extractOverview(content)
+			require.NoError(t, err)
+			assert.Equal(t, []string{"first", "second"}, memberNames(ov.Signals))
+		})
+	}
+}

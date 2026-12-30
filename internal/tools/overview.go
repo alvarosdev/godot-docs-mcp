@@ -8,7 +8,12 @@ import (
 var (
 	inheritsRe = regexp.MustCompile(`\*\*Inherits:\*\* (.*)`)
 	memberRe   = regexp.MustCompile(`>\s*\| ([^|]+) \| ([^|]+) \|`)
-	headingRe  = regexp.MustCompile(`^#{1,6}\s+(.+)$`)
+
+	// Signals, enumerations and constants are paragraphs, not table rows.
+	// Godot 2.x writes them as list items, sometimes with an escaped dash.
+	signalRe   = regexp.MustCompile(`^(?:\\?-\s+)?\*\*(\w+)\*\*\s*(?:\*\*)?\(`)
+	enumRe     = regexp.MustCompile(`^(?:enum|flags) \*\*(\w+)\*\*`)
+	constantRe = regexp.MustCompile(`^(?:\\?-\s+)?\*\*(\w+)\*\* = `)
 )
 
 // ClassOverview holds structured metadata extracted from a class GFM file.
@@ -44,27 +49,14 @@ func extractOverview(gfmContent string) (*ClassOverview, error) {
 	if strings.TrimSpace(gfmContent) == "" {
 		return ov, nil
 	}
-	lines := strings.Split(gfmContent, "\n")
 
-	// 1. Class name — first H1.
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		m := headingRe.FindStringSubmatch(trimmed)
-		if m == nil {
-			continue
+	// 1. Class name — first H1, or the first title when there is none.
+	for i, h := range parseHeadings(strings.Split(gfmContent, "\n")) {
+		if i == 0 || h.level == 1 {
+			ov.Class = h.text
 		}
-		if strings.HasPrefix(trimmed, "# ") {
-			ov.Class = strings.TrimSpace(m[1])
+		if h.level == 1 {
 			break
-		}
-	}
-	if ov.Class == "" {
-		for _, line := range lines {
-			trimmed := strings.TrimSpace(line)
-			if m := headingRe.FindStringSubmatch(trimmed); m != nil {
-				ov.Class = strings.TrimSpace(m[1])
-				break
-			}
 		}
 	}
 
@@ -74,21 +66,19 @@ func extractOverview(gfmContent string) (*ClassOverview, error) {
 	}
 
 	// 3. Summary — first paragraph after ## Description.
-	if descSection, ok := findSectionContent(gfmContent, "Description"); ok {
-		ov.Summary = extractFirstParagraph(descSection)
-	} else if descSection, ok := findSection(gfmContent, "Description"); ok {
+	if descSection, ok := findSection(gfmContent, "Description"); ok {
 		ov.Summary = extractFirstParagraph(descSection)
 	}
 
 	// 4. Member tables.
 	ov.Properties = extractMembers(gfmContent, "Properties")
 	ov.Methods = extractMembers(gfmContent, "Methods")
-	ov.Signals = extractMembers(gfmContent, "Signals")
-	enums := extractMembers(gfmContent, "Enumerations")
+	ov.Signals = extractProseMembers(gfmContent, "Signals", signalRe)
+	enums := extractProseMembers(gfmContent, "Enumerations", enumRe)
 	if enums == nil {
 		enums = extractMembers(gfmContent, "Enums")
 	}
-	constants := extractMembers(gfmContent, "Constants")
+	constants := extractProseMembers(gfmContent, "Constants", constantRe)
 
 	ov.Counts = Counts{
 		Methods:    len(ov.Methods),
@@ -109,6 +99,7 @@ func cleanInherits(raw string) string {
 	plainRefRe := regexp.MustCompile(`([A-Za-z0-9_]+)<[^>]+>`)
 	raw = plainRefRe.ReplaceAllString(raw, "$1")
 	raw = strings.ReplaceAll(raw, "**", "")
+	raw = strings.ReplaceAll(raw, `\<`, "<")
 	raw = strings.ReplaceAll(raw, "`", "")
 	// Trim leading blockquote marker if present.
 	raw = strings.TrimSpace(raw)
@@ -143,7 +134,7 @@ func extractFirstParagraph(section string) string {
 			if strings.HasPrefix(line, "|") || strings.HasPrefix(line, ">") {
 				continue
 			}
-			if headingRe.MatchString(line) {
+			if gfmHeadingRe.MatchString(line) {
 				continue
 			}
 			return line
@@ -153,14 +144,9 @@ func extractFirstParagraph(section string) string {
 }
 
 func extractMembers(content, sectionName string) []Member {
-	section, ok := findSectionContent(content, sectionName)
+	section, ok := findSection(content, sectionName)
 	if !ok {
-		// Fallback to existing findSection (uses gfmHeadingRe) for compatibility.
-		var found bool
-		section, found = findSection(content, sectionName)
-		if !found {
-			return nil
-		}
+		return nil
 	}
 	var members []Member
 	for _, line := range strings.Split(section, "\n") {
@@ -197,45 +183,23 @@ func extractMembers(content, sectionName string) []Member {
 	return members
 }
 
-func findSectionContent(content, name string) (string, bool) {
-	lowerName := strings.ToLower(strings.TrimSpace(name))
-	lines := strings.Split(content, "\n")
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		m := headingRe.FindStringSubmatch(trimmed)
-		if m == nil {
-			continue
-		}
-		if strings.ToLower(strings.TrimSpace(m[1])) != lowerName {
-			continue
-		}
-		level := headingLevelOverview(trimmed)
-		start := i + 1
-		end := len(lines)
-		for j := start; j < len(lines); j++ {
-			t := strings.TrimSpace(lines[j])
-			if mm := headingRe.FindStringSubmatch(t); mm != nil {
-				if headingLevelOverview(t) <= level {
-					end = j
-					break
-				}
-			}
-		}
-		return strings.Join(lines[start:end], "\n"), true
+// extractProseMembers collects the members that a section lists as paragraphs.
+// It falls back to a table when there are none.
+func extractProseMembers(content, sectionName string, memberRe *regexp.Regexp) []Member {
+	section, ok := findSection(content, sectionName)
+	if !ok {
+		return nil
 	}
-	return "", false
-}
-
-func headingLevelOverview(line string) int {
-	count := 0
-	for _, c := range strings.TrimSpace(line) {
-		if c == '#' {
-			count++
-		} else {
-			break
+	var members []Member
+	for _, line := range strings.Split(section, "\n") {
+		if m := memberRe.FindStringSubmatch(line); m != nil {
+			members = append(members, Member{Name: m[1]})
 		}
 	}
-	return count
+	if members == nil {
+		return extractMembers(content, sectionName)
+	}
+	return members
 }
 
 func isAllDashes(s string) bool {
@@ -275,9 +239,9 @@ func parseMemberName(raw string) (string, []string) {
 		return "", nil
 	}
 	nameField := fields[0]
-	// Remove parentheses and params e.g. get_contact_body() -> get_contact_body
-	parenRe := regexp.MustCompile(`\(.*\)`)
-	nameField = parenRe.ReplaceAllString(nameField, "")
+	// Remove params e.g. start(time_sec: float) -> start. They may contain
+	// spaces, so the closing parenthesis can be in another field.
+	nameField, _, _ = strings.Cut(nameField, "(")
 	nameField = strings.TrimSpace(nameField)
 	nameField = strings.Trim(nameField, "`")
 
