@@ -153,16 +153,19 @@ The server ships with the **latest stable minor of each major Godot version** in
 
 | Version | Branch |
 |---------|--------|
+| 2.1 | Latest Godot 2.x docs |
 | 3.6 | Latest Godot 3.x docs |
-| 4.7 | Latest Godot 4.x docs |
+| 4.8 | Latest Godot 4.x docs |
+
+New versions are picked up automatically, so this table can fall behind: `get_available_versions()` returns the current list.
 
 A `versions.json` manifest at the docs root provides discovery:
 
 ```json
 {
-  "versions": ["3.6", "4.7"],
-  "latest": "4.7",
-  "built": "2026.08.11"
+  "versions": ["2.1", "3.6", "4.8"],
+  "latest": "4.8",
+  "built": "2026.12.13"
 }
 ```
 
@@ -185,9 +188,9 @@ The server exposes five MCP tools:
 Documentation files are also exposed as resources with an optional version prefix:
 
 ```
-file://4.7/classes/class_camera2d.md   → Godot 4.7 Camera2D docs
-file://3.6/classes/class_camera2d.md   → Godot 3.6 Camera2D docs
-file://classes/class_camera2d.md        → latest version
+file:///4.8/classes/class_camera2d.md   → Godot 4.8 Camera2D docs
+file:///3.6/classes/class_camera2d.md   → Godot 3.6 Camera2D docs
+file:///classes/class_camera2d.md        → latest version
 ```
 
 ---
@@ -208,19 +211,19 @@ How do I handle collisions in Godot?
 
 **Get a structured class overview:**
 ```
-What methods does Control have in Godot 4.7?
+What methods does Control have in Godot 4.8?
 ```
-→ The LLM calls `get_class_overview(class="Control", version="4.7")`
+→ The LLM calls `get_class_overview(class="Control", version="4.8")`
 
 **Get a specific section of a large file:**
 ```
 Show me the signals of Node2D
 ```
-→ The LLM calls `get_documentation_file("classes/class_node2d.md", version="4.7", section="Signals")`
+→ The LLM calls `get_documentation_file("classes/class_node2d.md", version="4.8", section="Signals")`
 
 **Compare across versions:**
 ```
-What's the difference between Node2D in Godot 3.6 vs 4.7?
+What's the difference between Node2D in Godot 3.6 vs 4.8?
 ```
 → The LLM fetches both versions and compares
 
@@ -254,7 +257,7 @@ So there's no fixed image cadence — it's "on docs change, checked weekly". To 
 docker pull ghcr.io/alvarosdev/godot-docs-mcp:latest
 ```
 
-To force a rebuild manually, use the **workflow_dispatch** trigger in the Actions tab (optionally specifying `godot_versions: "3.6 4.7"`).
+To force a rebuild manually, use the **workflow_dispatch** trigger in the Actions tab (optionally specifying `godot_versions: "3.6 4.8"`).
 
 ---
 
@@ -277,12 +280,12 @@ To force a rebuild manually, use the **workflow_dispatch** trigger in the Action
 ```bash
 docker pull ghcr.io/alvarosdev/godot-docs-mcp:latest
 ```
-Or regenerate locally: `bash scripts/generate-docs.sh "3.6,4.7"` (requires pandoc, tree, curl, unzip, jq).
+Or regenerate locally: `bash scripts/generate-docs.sh "3.6,4.8"` (requires pandoc, tree, curl, unzip, jq).
 
 **Can I use my own MCP client?**
 Yes. The server speaks standard MCP over stdio or HTTP — Claude Desktop, Cursor, and other MCP-compatible agents work.
 
-**Why does the image have both `3.6` and `4.7` docs?**
+**Why does the image have docs for several Godot versions?**
 The server ships the latest stable minor of each Godot major so you can compare APIs across engine versions.
 
 **How is auth handled?**
