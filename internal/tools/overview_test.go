@@ -275,6 +275,7 @@ func TestSections_IgnoreCommentsInCode(t *testing.T) {
 		"tab":             "\t# Runs once.",
 		"fence":           "``` gdscript\n# Runs once.\n## Doc comment.\n```",
 		"tilde fence":     "~~~\n# Runs once.\n```\n## Doc comment.\n~~~",
+		"inline code":     "```not a fence``` in a paragraph.",
 		"fence in a list": "- Item:\n\n  ```\n  # Runs once.\n  ```",
 	}
 	for name, code := range samples {

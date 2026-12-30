@@ -191,7 +191,8 @@ func makeSearchDocumentation(searcher *search.Searcher) mcp.ToolHandlerFor[searc
 var (
 	// Up to three spaces: with four or more, Markdown reads a code block.
 	gfmHeadingRe = regexp.MustCompile(`^ {0,3}(#{1,6})\s+(.+)$`)
-	gfmFenceRe   = regexp.MustCompile("^\\s*(`{3,}|~{3,})(.*)$")
+	// No backtick can follow: "```text```" is inline code.
+	gfmFenceRe = regexp.MustCompile("^\\s*(`{3,}|~{3,})([^`]*)$")
 )
 
 // heading is one ATX title of a GFM document ("## Methods").
