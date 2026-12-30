@@ -271,12 +271,14 @@ func TestOverview_ProseSignals_OlderVersions(t *testing.T) {
 // section ended there and the rest was missing without any notice.
 func TestSections_IgnoreCommentsInCode(t *testing.T) {
 	samples := map[string]string{
-		"indented":        "    func _ready():\n        # Runs once.\n    # Another comment.\n    ## Doc comment.",
-		"tab":             "\t# Runs once.",
-		"fence":           "``` gdscript\n# Runs once.\n## Doc comment.\n```",
-		"tilde fence":     "~~~\n# Runs once.\n```\n## Doc comment.\n~~~",
-		"inline code":     "```not a fence``` in a paragraph.",
-		"fence in a list": "- Item:\n\n  ```\n  # Runs once.\n  ```",
+		"indented":                    "    func _ready():\n        # Runs once.\n    # Another comment.\n    ## Doc comment.",
+		"tab":                         "\t# Runs once.",
+		"fence":                       "``` gdscript\n# Runs once.\n## Doc comment.\n```",
+		"tilde fence":                 "~~~\n# Runs once.\n```\n## Doc comment.\n~~~",
+		"unpaired fence":              "    ```\n    # Not a fence.",
+		"unpaired, then a real fence": "    ```\n\n### Detail\n\n``` gdscript\n# Runs once.\n```",
+		"inline code":                 "```not a fence``` in a paragraph.",
+		"fence in a list":             "- Item:\n\n  ```\n  # Runs once.\n  ```",
 	}
 	for name, code := range samples {
 		t.Run(name, func(t *testing.T) {
@@ -286,11 +288,29 @@ func TestSections_IgnoreCommentsInCode(t *testing.T) {
 			require.True(t, ok)
 			assert.Contains(t, section, "**second**()")
 			assert.NotContains(t, section, "Last.")
-			assert.Equal(t, []string{"Signals", "Methods"}, listSections(content))
+			want := []string{"Signals", "Methods"}
+			if strings.Contains(code, "### Detail") {
+				want = []string{"Signals", "Detail", "Methods"}
+			}
+			assert.Equal(t, want, listSections(content))
 
 			ov, err := extractOverview(content)
 			require.NoError(t, err)
 			assert.Equal(t, []string{"first", "second"}, memberNames(ov.Signals))
 		})
 	}
+}
+
+func TestSections_NameEndingInHash(t *testing.T) {
+	content := "# Style guide\n\n## C#\n\nText.\n\n## Closed ##\n\nEnd.\n"
+	assert.Equal(t, []string{"C#", "Closed"}, listSections(content))
+	section, ok := findSection(content, "C#")
+	require.True(t, ok)
+	assert.Contains(t, section, "Text.")
+}
+
+func TestOverview_EnumOfAnotherType(t *testing.T) {
+	ov, err := extractOverview("# @GlobalScope\n\n## Enumerations\n\nenum **Side**: x\n\nenum **Variant.Type**: x\n")
+	require.NoError(t, err)
+	assert.Equal(t, 2, ov.Counts.Enums)
 }

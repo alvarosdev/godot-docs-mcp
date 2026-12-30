@@ -61,7 +61,7 @@ func makeGetAvailableVersions(meta *docs.VersionMetadata) mcp.ToolHandlerFor[str
 }
 
 type getDocTreeArgs struct {
-	Version string `json:"version,omitempty" jsonschema:"Godot version string (e.g. '4.7', '3.6'). If omitted, defaults to the latest available version."`
+	Version string `json:"version,omitempty" jsonschema:"Godot version string (e.g. '4.8', '3.6'). If omitted, defaults to the latest available version."`
 }
 
 // makeGetDocumentationTree returns the handler for get_documentation_tree.
@@ -89,7 +89,7 @@ func makeGetDocumentationTree(meta *docs.VersionMetadata, store docs.DocStoreRea
 
 type getDocFileArgs struct {
 	FilePath string `json:"file_path" jsonschema:"Path to the documentation file relative to the version docs directory (e.g. 'classes/class_camera2d.md'). Fallback to .rst is available for files that failed GFM conversion."`
-	Version  string `json:"version,omitempty" jsonschema:"Godot version string (e.g. '4.7', '3.6'). If omitted, defaults to the latest available version."`
+	Version  string `json:"version,omitempty" jsonschema:"Godot version string (e.g. '4.8', '3.6'). If omitted, defaults to the latest available version."`
 	Section  string `json:"section,omitempty" jsonschema:"GFM section name to extract (e.g. 'Methods', 'Properties', 'Signals'). Case-insensitive. Omit to return the full file."`
 }
 
@@ -191,8 +191,10 @@ func makeSearchDocumentation(searcher *search.Searcher) mcp.ToolHandlerFor[searc
 var (
 	// Up to three spaces: with four or more, Markdown reads a code block.
 	gfmHeadingRe = regexp.MustCompile(`^ {0,3}(#{1,6})\s+(.+)$`)
+	// Closing marks need a space before: "## C#" keeps its name.
+	gfmClosingRe = regexp.MustCompile(`\s+#+$`)
 	// No backtick can follow: "```text```" is inline code.
-	gfmFenceRe = regexp.MustCompile("^\\s*(`{3,}|~{3,})([^`]*)$")
+	gfmFenceRe = regexp.MustCompile("^(\\s*)(`{3,}|~{3,})([^`]*)$")
 )
 
 // heading is one ATX title of a GFM document ("## Methods").
@@ -206,29 +208,36 @@ type heading struct {
 // skipped, because "# comment" is not a title there.
 func parseHeadings(lines []string) []heading {
 	var found []heading
-	fence := "" // characters that opened the current code block
-	for i, line := range lines {
-		if m := gfmFenceRe.FindStringSubmatch(line); m != nil {
-			if fence == "" {
-				fence = m[1]
-				continue
-			}
-			if strings.HasPrefix(m[1], fence) && strings.TrimSpace(m[2]) == "" {
-				fence = ""
-				continue
-			}
-		}
-		if fence != "" {
+	for i := 0; i < len(lines); i++ {
+		if end := fenceEnd(lines, i); end > i {
+			i = end
 			continue
 		}
-		m := gfmHeadingRe.FindStringSubmatch(line)
+		m := gfmHeadingRe.FindStringSubmatch(lines[i])
 		if m == nil {
 			continue
 		}
-		text := strings.TrimSpace(strings.TrimRight(strings.TrimSpace(m[2]), "#"))
+		text := gfmClosingRe.ReplaceAllString(strings.TrimSpace(m[2]), "")
 		found = append(found, heading{line: i, level: len(m[1]), text: text})
 	}
 	return found
+}
+
+// fenceEnd returns the line that closes the code block opened at start, or -1
+// when that line opens none. Both ends share the indentation: a fence without
+// its pair is text, and must not hide the rest of the document.
+func fenceEnd(lines []string, start int) int {
+	open := gfmFenceRe.FindStringSubmatch(lines[start])
+	if open == nil {
+		return -1
+	}
+	for i := start + 1; i < len(lines); i++ {
+		m := gfmFenceRe.FindStringSubmatch(lines[i])
+		if m != nil && m[1] == open[1] && strings.HasPrefix(m[2], open[2]) && strings.TrimSpace(m[3]) == "" {
+			return i
+		}
+	}
+	return -1
 }
 
 // findSection locates a GFM section by heading name and returns its content.

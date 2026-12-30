@@ -13,7 +13,7 @@ import (
 
 // docResourcePattern matches the resource template "file:///{+file_path}".
 // The + modifier (reserved expansion, RFC 6570) allows file_path to contain
-// slashes, enabling version-prefixed paths like "4.7/classes/class_camera2d.md".
+// slashes, enabling version-prefixed paths like "4.8/classes/class_camera2d.md".
 var docResourcePattern = uritemplate.MustNew("file:///{+file_path}")
 
 // RegisterResources registers documentation resources on the MCP server.
@@ -22,7 +22,7 @@ func RegisterResources(srv *mcp.Server, store docs.DocStoreReader, docsRoot stri
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
 		URITemplate: "file:///{+file_path}",
 		Name:        "Godot documentation file",
-		Description: "Retrieve a Godot documentation file. Optionally prefix the path with a version (e.g., '4.7/classes/class_camera2d.md'). Without a version prefix, the latest version is used.",
+		Description: "Retrieve a Godot documentation file. Optionally prefix the path with a version (e.g., '4.8/classes/class_camera2d.md'). Without a version prefix, the latest version is used.",
 		MIMEType:    "text/markdown",
 	}, handler)
 }
@@ -47,7 +47,7 @@ func makeDocResourceHandler(store docs.DocStoreReader, docsRoot string) mcp.Reso
 		}
 
 		// Parse optional version prefix from the path.
-		// "4.7/classes/class_camera2d.md" → version="4.7", path="classes/class_camera2d.md"
+		// "4.8/classes/class_camera2d.md" → version="4.8", path="classes/class_camera2d.md"
 		// "classes/class_camera2d.md"      → version="" (use latest), path unchanged
 		version, docPath := parseVersionPrefix(cleanPath)
 

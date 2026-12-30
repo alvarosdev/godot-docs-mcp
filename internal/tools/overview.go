@@ -12,7 +12,7 @@ var (
 	// Signals, enumerations and constants are paragraphs, not table rows.
 	// Godot 2.x writes them as list items, sometimes with an escaped dash.
 	signalRe   = regexp.MustCompile(`^(?:\\?-\s+)?\*\*(\w+)\*\*\s*(?:\*\*)?\(`)
-	enumRe     = regexp.MustCompile(`^(?:enum|flags) \*\*(\w+)\*\*`)
+	enumRe     = regexp.MustCompile(`^(?:enum|flags) \*\*([\w.]+)\*\*`)
 	constantRe = regexp.MustCompile(`^(?:\\?-\s+)?\*\*(\w+)\*\* = `)
 )
 
