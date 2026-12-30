@@ -6,8 +6,8 @@ set -euo pipefail
 # Failed conversions preserve the original .rst as a fallback.
 # Runs in CI (ubuntu-latest with pandoc, curl, jq, tree, unzip installed).
 #
-# Usage: scripts/generate-docs.sh "3.6,4.7"
-#        scripts/generate-docs.sh "4.7"
+# Usage: scripts/generate-docs.sh "3.6,4.8"
+#        scripts/generate-docs.sh "4.8"
 
 DOCS_DIR="docs"
 GODOT_DOCS_REPO="https://github.com/godotengine/godot-docs"
@@ -68,7 +68,6 @@ process_version() {
     fi
 
     # 3. Cleanup: remove Sphinx/Python/build artifacts.
-    #    RST files are served directly — no pandoc conversion needed.
     echo "  Cleaning up..."
     local trash_dirs=(
         "_extensions" "_static" "_templates" "_tools"
@@ -99,6 +98,7 @@ process_version() {
     echo "  Converting $rst_count RST files to GFM (max $MAX_WORKERS workers)..."
     find "$version_dir" -name '*.rst' -print0 \
         | xargs -0 -P "$MAX_WORKERS" -I {} bash -c '
+            set -o pipefail # Not inherited: without it, a pandoc failure looks like a success.
             sed "/^\.\. table::$/d; /^   :widths:/d" "$1" \
                 | pandoc -f rst -t gfm --wrap=none 2>/dev/null \
                 | sed "/^<div class=\"rst-class\">$/,/^<\/div>$/d; /^classref-/d; /:::: {#/,/^::::$/d" \
@@ -160,7 +160,7 @@ generate_versions_json() {
 
 if [[ $# -lt 1 ]]; then
     echo "Usage: $0 <versions>"
-    echo "Example: $0 '3.6,4.7'"
+    echo "Example: $0 '3.6,4.8'"
     exit 1
 fi
 

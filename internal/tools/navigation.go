@@ -61,7 +61,7 @@ func makeGetAvailableVersions(meta *docs.VersionMetadata) mcp.ToolHandlerFor[str
 }
 
 type getDocTreeArgs struct {
-	Version string `json:"version,omitempty" jsonschema:"Godot version string (e.g. '4.7', '3.6'). If omitted, defaults to the latest available version."`
+	Version string `json:"version,omitempty" jsonschema:"Godot version string (e.g. '4.8', '3.6'). If omitted, defaults to the latest available version."`
 }
 
 // makeGetDocumentationTree returns the handler for get_documentation_tree.
@@ -89,7 +89,7 @@ func makeGetDocumentationTree(meta *docs.VersionMetadata, store docs.DocStoreRea
 
 type getDocFileArgs struct {
 	FilePath string `json:"file_path" jsonschema:"Path to the documentation file relative to the version docs directory (e.g. 'classes/class_camera2d.md'). Fallback to .rst is available for files that failed GFM conversion."`
-	Version  string `json:"version,omitempty" jsonschema:"Godot version string (e.g. '4.7', '3.6'). If omitted, defaults to the latest available version."`
+	Version  string `json:"version,omitempty" jsonschema:"Godot version string (e.g. '4.8', '3.6'). If omitted, defaults to the latest available version."`
 	Section  string `json:"section,omitempty" jsonschema:"GFM section name to extract (e.g. 'Methods', 'Properties', 'Signals'). Case-insensitive. Omit to return the full file."`
 }
 
@@ -153,7 +153,7 @@ func makeGetDocumentationFile(meta *docs.VersionMetadata, store docs.DocStoreRea
 
 type searchDocArgs struct {
 	Query    string `json:"query" jsonschema:"Search query. Use keywords or short phrases. Supports multiple words."`
-	Version  string `json:"version,omitempty" jsonschema:"Filter to a specific Godot version (e.g. '4.7'). Omit to search all versions."`
+	Version  string `json:"version,omitempty" jsonschema:"Filter to a specific Godot version (e.g. '4.8'). Omit to search all versions."`
 	Category string `json:"category,omitempty" jsonschema:"Filter by top-level directory: 'classes', 'tutorials', etc. Omit to search all."`
 	Limit    int    `json:"limit,omitempty" jsonschema:"Max results (default 10, max 50)."`
 }
@@ -188,40 +188,80 @@ func makeSearchDocumentation(searcher *search.Searcher) mcp.ToolHandlerFor[searc
 
 // ─── GFM section parsing ──────────────────────────────────────────────────
 
-var gfmHeadingRe = regexp.MustCompile(`^#{1,6}\s+(.+)$`)
+var (
+	// Up to three spaces: with four or more, Markdown reads a code block.
+	gfmHeadingRe = regexp.MustCompile(`^ {0,3}(#{1,6})\s+(.+)$`)
+	// Closing marks need a space before: "## C#" keeps its name.
+	gfmClosingRe = regexp.MustCompile(`\s+#+$`)
+	// No backtick can follow: "```text```" is inline code.
+	gfmFenceRe = regexp.MustCompile("^(\\s*)(`{3,}|~{3,})([^`]*)$")
+)
 
-// findSection locates a GFM section by heading name and returns its content.
-// GFM headings are ATX style: "## Methods", "### Method Descriptions".
-// Matching is case-insensitive. Returns the content from after the heading
-// line until the next heading of equal-or-higher level (fewer #'s) or EOF.
-func findSection(content, name string) (string, bool) {
-	lowerName := strings.ToLower(strings.TrimSpace(name))
-	if lowerName == "" {
-		return "", false
-	}
-	lines := strings.Split(content, "\n")
-	for i, line := range lines {
-		m := gfmHeadingRe.FindStringSubmatch(strings.TrimSpace(line))
+// heading is one ATX title of a GFM document ("## Methods").
+type heading struct {
+	line  int // index in the lines of the document
+	level int
+	text  string
+}
+
+// parseHeadings finds the titles of a document. Lines inside code samples are
+// skipped, because "# comment" is not a title there.
+func parseHeadings(lines []string) []heading {
+	var found []heading
+	for i := 0; i < len(lines); i++ {
+		if end := fenceEnd(lines, i); end > i {
+			i = end
+			continue
+		}
+		m := gfmHeadingRe.FindStringSubmatch(lines[i])
 		if m == nil {
 			continue
 		}
-		text := strings.TrimSpace(strings.TrimRight(strings.TrimSpace(m[1]), "#"))
-		if strings.ToLower(text) != lowerName {
+		text := gfmClosingRe.ReplaceAllString(strings.TrimSpace(m[2]), "")
+		found = append(found, heading{line: i, level: len(m[1]), text: text})
+	}
+	return found
+}
+
+// fenceEnd returns the line that closes the code block opened at start, or -1
+// when that line opens none. Both ends share the indentation: a fence without
+// its pair is text, and must not hide the rest of the document.
+func fenceEnd(lines []string, start int) int {
+	open := gfmFenceRe.FindStringSubmatch(lines[start])
+	if open == nil {
+		return -1
+	}
+	for i := start + 1; i < len(lines); i++ {
+		m := gfmFenceRe.FindStringSubmatch(lines[i])
+		if m != nil && m[1] == open[1] && strings.HasPrefix(m[2], open[2]) && strings.TrimSpace(m[3]) == "" {
+			return i
+		}
+	}
+	return -1
+}
+
+// findSection locates a GFM section by heading name and returns its content.
+// Matching is case-insensitive. Returns the content from after the heading
+// line until the next heading of equal-or-higher level (fewer #'s) or EOF.
+func findSection(content, name string) (string, bool) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", false
+	}
+	lines := strings.Split(content, "\n")
+	headings := parseHeadings(lines)
+	for i, h := range headings {
+		if !strings.EqualFold(h.text, name) {
 			continue
 		}
-		level := headingLevel(line)
-		start := i + 1
 		end := len(lines)
-		for j := start; j < len(lines); j++ {
-			trimmed := strings.TrimSpace(lines[j])
-			if mm := gfmHeadingRe.FindStringSubmatch(trimmed); mm != nil {
-				if headingLevel(trimmed) <= level {
-					end = j
-					break
-				}
+		for _, next := range headings[i+1:] {
+			if next.level <= h.level {
+				end = next.line
+				break
 			}
 		}
-		return strings.Join(lines[start:end], "\n"), true
+		return strings.Join(lines[h.line+1:end], "\n"), true
 	}
 	return "", false
 }
@@ -230,40 +270,19 @@ func findSection(content, name string) (string, bool) {
 // H1 is the class title and is excluded from the section list.
 func listSections(content string) []string {
 	var sections []string
-	for _, line := range strings.Split(content, "\n") {
-		trimmed := strings.TrimSpace(line)
-		m := gfmHeadingRe.FindStringSubmatch(trimmed)
-		if m == nil {
-			continue
-		}
-		if headingLevel(trimmed) < 2 {
-			continue
-		}
-		text := strings.TrimSpace(strings.TrimRight(strings.TrimSpace(m[1]), "#"))
-		if text != "" {
-			sections = append(sections, text)
+	for _, h := range parseHeadings(strings.Split(content, "\n")) {
+		if h.level >= 2 && h.text != "" {
+			sections = append(sections, h.text)
 		}
 	}
 	return sections
-}
-
-func headingLevel(line string) int {
-	count := 0
-	for _, c := range strings.TrimSpace(line) {
-		if c == '#' {
-			count++
-		} else {
-			break
-		}
-	}
-	return count
 }
 
 // ─── get_class_overview ─────────────────────────────────────────────────
 
 type getClassOverviewArgs struct {
 	Class   string `json:"class" jsonschema:"Class name e.g. Control, Node2D"`
-	Version string `json:"version,omitempty" jsonschema:"Godot version string (e.g. '4.7'). If omitted, defaults to the latest available version."`
+	Version string `json:"version,omitempty" jsonschema:"Godot version string (e.g. '4.8'). If omitted, defaults to the latest available version."`
 }
 
 func makeGetClassOverview(store docs.DocStoreReader, meta *docs.VersionMetadata) mcp.ToolHandlerFor[getClassOverviewArgs, struct{}] {
